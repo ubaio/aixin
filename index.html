@@ -1,0 +1,178 @@
+<!doctype html> <!-- 声明 HTML5 文档 -->
+<html lang="zh-CN"> <!-- 设置页面语言 -->
+<head> <!-- 头部：放样式/标题 -->
+  <meta charset="UTF-8" /> <!-- 设置编码，防止中文乱码 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" /> <!-- 适配手机 -->
+  <title>Glitter Heart</title> <!-- 页面标题 -->
+  <style>
+    html, body { /* 让页面全屏 */
+      margin: 0; /* 去掉默认外边距 */
+      padding: 0; /* 去掉默认内边距 */
+      height: 100%; /* 高度铺满 */
+      overflow: hidden; /* 不显示滚动条 */
+      background: radial-gradient(circle at 50% 40%, #1a0b18, #050308 70%); /* 深色渐变背景 */
+    }
+    canvas { /* 让 canvas 覆盖全屏 */
+      display: block; /* 去掉 canvas 下方空隙 */
+      width: 100vw; /* 宽度=视口宽 */
+      height: 100vh; /* 高度=视口高 */
+    }
+  </style>
+</head>
+<body> <!-- 页面主体 -->
+  <canvas id="c"></canvas> <!-- 画布：所有动画都画在这里 -->
+
+  <script>
+    const canvas = document.getElementById("c"); // 获取 canvas 元素
+    const ctx = canvas.getContext("2d"); // 获取 2D 绘图上下文
+
+    function resize() { // 定义：窗口变化时重设画布尺寸
+      const dpr = window.devicePixelRatio || 1; // 获取屏幕像素比（高清屏更清晰）
+      canvas.width = Math.floor(innerWidth * dpr); // 设置画布真实像素宽度
+      canvas.height = Math.floor(innerHeight * dpr); // 设置画布真实像素高度
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // 让坐标系按 CSS 像素绘制（不然会变形）
+    }
+    window.addEventListener("resize", resize); // 监听窗口尺寸变化
+    resize(); // 页面加载时先执行一次
+
+    // ===== 1) 心形曲线函数（经典参数方程）=====
+    // x = 16 sin^3(t)
+    // y = 13 cos(t) - 5 cos(2t) - 2 cos(3t) - cos(4t)
+    function heartPoint(t) { // 输入角度 t，输出心形上的一个点
+      const x = 16 * Math.pow(Math.sin(t), 3); // 计算 x（心形横向）
+      const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t); // 计算 y（心形纵向）
+      return { x, y }; // 返回点对象
+    }
+
+    // ===== 2) 粒子（闪粉点）=====
+    const glitter = []; // 存放心形闪粉粒子
+    const floatHearts = []; // 存放背景漂浮小爱心
+    const GLITTER_MAX = 1600; // 闪粉粒子数量上限（越大越密）
+    const HEARTS_MAX = 25; // 背景小爱心数量上限
+
+    function rand(min, max) { // 生成随机数
+      return Math.random() * (max - min) + min; // 返回 [min, max) 的随机数
+    }
+
+    function spawnGlitter() { // 生成一批心形闪粉粒子
+      while (glitter.length < GLITTER_MAX) { // 不够数量就继续生成
+        const t = rand(0, Math.PI * 2); // 随机取一个角度（心形曲线上随机点）
+        const p = heartPoint(t); // 得到心形坐标点（范围大概在 x:-16~16 y:-17~13）
+        const jitter = rand(-0.6, 0.6); // 给一点抖动，让边缘更像“粉尘”
+        const jitter2 = rand(-0.6, 0.6); // 再给一个抖动
+        glitter.push({ // 放入一个粒子对象
+          t, // 保存角度（用于后面沿曲线流动）
+          x: p.x + jitter, // 粒子初始 x（带抖动）
+          y: p.y + jitter2, // 粒子初始 y（带抖动）
+          r: rand(0.6, 1.8), // 粒子半径（点大小）
+          a: rand(0.2, 1.0), // 粒子透明度（闪烁用）
+          da: rand(0.005, 0.02), // 透明度变化速度（闪烁速度）
+          hue: rand(320, 350), // 粉色范围的色相（更像闪粉）
+        }); // 粒子对象结束
+      } // while 结束
+    }
+
+    function spawnFloatHearts() { // 生成背景漂浮小爱心
+      while (floatHearts.length < HEARTS_MAX) { // 不够数量就继续生成
+        floatHearts.push({ // 放入一个小爱心对象
+          x: rand(0, innerWidth), // 随机初始 x
+          y: rand(0, innerHeight), // 随机初始 y
+          s: rand(0.3, 1.2), // 缩放（大小）
+          vy: rand(0.15, 0.5), // 向上漂浮速度
+          vx: rand(-0.15, 0.15), // 左右漂移速度
+          a: rand(0.08, 0.25), // 透明度
+        }); // 小爱心对象结束
+      } // while 结束
+    }
+
+    spawnGlitter(); // 先生成闪粉粒子
+    spawnFloatHearts(); // 先生成背景小爱心
+
+    // ===== 3) 把心形坐标映射到屏幕中心（缩放+居中）=====
+    function toScreen(x, y) { // 把心形坐标转换为屏幕坐标
+      const scale = Math.min(innerWidth, innerHeight) / 40; // 缩放系数（决定心形大小）
+      const cx = innerWidth / 2; // 屏幕中心 x
+      const cy = innerHeight / 2 + 20; // 屏幕中心 y（略微下移更好看）
+      return { // 返回屏幕坐标
+        sx: cx + x * scale, // x 映射到屏幕
+        sy: cy - y * scale, // y 方向要翻转（数学坐标 y 向上，屏幕 y 向下）
+        scale, // 顺带返回 scale（有时需要）
+      };
+    }
+
+    // ===== 4) 画一个“小爱心”形状（背景漂浮用）=====
+    function drawMiniHeart(x, y, size, alpha) { // 画背景小爱心
+      ctx.save(); // 保存画布状态
+      ctx.translate(x, y); // 把坐标原点移动到 x,y
+      ctx.scale(size, size); // 缩放爱心
+      ctx.globalAlpha = alpha; // 设置透明度
+      ctx.fillStyle = "rgba(255, 160, 200, 1)"; // 设置粉色填充
+      ctx.beginPath(); // 开始路径
+      ctx.moveTo(0, -6); // 移动到上方
+      ctx.bezierCurveTo(8, -14, 18, -2, 0, 12); // 右半边曲线
+      ctx.bezierCurveTo(-18, -2, -8, -14, 0, -6); // 左半边曲线
+      ctx.closePath(); // 闭合路径
+      ctx.fill(); // 填充爱心
+      ctx.restore(); // 恢复画布状态
+    }
+
+    // ===== 5) 主动画循环 =====
+    let tick = 0; // 帧计数器（用于动画节奏）
+
+    function animate() { // 动画函数
+      tick += 1; // 每帧加 1
+
+      // 5.1 清屏 + 做一点“拖影”效果（更梦幻）
+      ctx.fillStyle = "rgba(0, 0, 0, 0.22)"; // 半透明黑色覆盖，形成残影
+      ctx.fillRect(0, 0, innerWidth, innerHeight); // 覆盖全屏
+
+      // 5.2 画背景漂浮小爱心
+      for (const h of floatHearts) { // 遍历每个小爱心
+        drawMiniHeart(h.x, h.y, 10 * h.s, h.a); // 绘制小爱心（size 这里用像素感觉）
+        h.y -= h.vy; // 向上移动
+        h.x += h.vx; // 左右漂移
+        if (h.y < -30) { // 如果漂出屏幕上方
+          h.y = innerHeight + 30; // 从底部重新出现
+          h.x = rand(0, innerWidth); // x 重新随机
+        }
+      }
+
+      // 5.3 画中间“闪粉心形”
+      ctx.save(); // 保存状态
+      ctx.globalCompositeOperation = "lighter"; // 叠加发光效果（像霓虹）
+      for (const g of glitter) { // 遍历闪粉粒子
+        g.t += 0.002; // 让粒子沿心形曲线缓慢流动（改变角度）
+        if (g.t > Math.PI * 2) g.t -= Math.PI * 2; // 角度循环
+
+        const p = heartPoint(g.t); // 根据新角度拿到心形点
+        const wobble = Math.sin((tick + g.t * 100) * 0.02) * 0.35; // 加一点呼吸抖动
+        g.x = p.x + wobble; // 更新粒子 x（附加抖动）
+        g.y = p.y + wobble; // 更新粒子 y（附加抖动）
+
+        g.a += g.da; // 让透明度变化（闪烁）
+        if (g.a > 1 || g.a < 0.15) g.da *= -1; // 到边界就反向变化
+
+        const { sx, sy } = toScreen(g.x, g.y); // 转换到屏幕坐标
+
+        // 用径向渐变画“发光的点”
+        const grd = ctx.createRadialGradient(sx, sy, 0, sx, sy, 10); // 创建发光渐变
+        grd.addColorStop(0, `hsla(${g.hue}, 100%, 70%, ${g.a})`); // 中心更亮
+        grd.addColorStop(1, `hsla(${g.hue}, 100%, 70%, 0)`); // 边缘透明
+
+        ctx.fillStyle = grd; // 设置填充为渐变
+        ctx.beginPath(); // 开始画圆
+        ctx.arc(sx, sy, 6 + g.r, 0, Math.PI * 2); // 画一个发光圆点
+        ctx.fill(); // 填充
+      }
+      ctx.restore(); // 恢复状态
+
+      requestAnimationFrame(animate); // 下一帧继续动画
+    }
+
+    // 先铺一层底色（避免第一次是透明黑）
+    ctx.fillStyle = "#000"; // 设置纯黑
+    ctx.fillRect(0, 0, innerWidth, innerHeight); // 填充全屏
+    animate(); // 开始动画
+  </script>
+</body>
+</html>
